@@ -2,6 +2,8 @@ import inspect
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
 
+import anyio
+
 from src.mybootstrap_core_itskovichanton.alerts import AlertService, Alert
 from src.mybootstrap_core_itskovichanton.utils import trim_string
 from src.mybootstrap_ioc_itskovichanton.ioc import bean
@@ -36,6 +38,32 @@ class CallableAction(Action):
         if self.unbox_call:
             return self.call(**args)
         return self.call(args)
+
+
+@dataclass
+class AsyncAction(Action):
+    """
+    Асинхронная обёртка для синхронных экшенов,
+    чтобы они не блокировали event loop в ActionRunner.
+    """
+
+    action: Callable[[Any], Any] | Action
+
+    async def run(self, args: Any = None) -> Any:
+        call = self.action.run if isinstance(self.action, Action) else self.action
+
+        if inspect.iscoroutinefunction(call):
+            r = await call(args)
+        else:
+            r = await anyio.to_thread.run_sync(call, args)
+
+        if inspect.isawaitable(r):
+            r = await r
+
+        return r
+
+    def __str__(self):
+        return str(self.action)
 
 
 class ActionRunner(Protocol):
