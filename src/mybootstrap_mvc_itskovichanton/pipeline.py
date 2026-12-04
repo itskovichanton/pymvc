@@ -1,3 +1,4 @@
+import asyncio
 import inspect
 from dataclasses import dataclass
 from typing import Any, Callable, Protocol
@@ -67,7 +68,9 @@ class ActionRunnerImpl(ActionRunner):
                 if inspect.iscoroutinefunction(action.run) or is_coroutine:
                     r.result = await action.run(r.result)
                 else:
-                    r.result = action.run(r.result)
+                    # Sync actions do blocking I/O. Running them on the loop
+                    # freezes every other request on this process.
+                    r.result = await asyncio.to_thread(action.run, r.result)
             except BaseException as e:
                 action_chain = " -> ".join([trim_string(str(s), limit=50) for s in actions])
                 self.alert_service.handle(e, alert=Alert(subject=f"[actions:{action_chain}]"))
